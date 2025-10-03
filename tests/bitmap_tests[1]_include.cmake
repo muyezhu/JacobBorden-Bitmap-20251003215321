@@ -1,0 +1,5 @@
+if(EXISTS "/app/tests/bitmap_tests[1]_tests.cmake")
+  include("/app/tests/bitmap_tests[1]_tests.cmake")
+else()
+  add_test(bitmap_tests_NOT_BUILT bitmap_tests_NOT_BUILT)
+endif()

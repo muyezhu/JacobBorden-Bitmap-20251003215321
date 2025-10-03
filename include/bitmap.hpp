@@ -7,191 +7,178 @@
 #include <span>     // For std::span (will be used by load/save)
 #include <stdexcept> // For std::runtime_error, std::bad_variant_access
 
+#include "bitmap/bitmap.h"
+
 namespace BmpTool {
 
 /**
  * @brief Represents errors that can occur during Bitmap operations.
  */
 enum class BitmapError {
-    Ok,                   ///< Operation completed successfully. (Note: Used by save for Result<void,E>)
-    InvalidFileHeader,    ///< The BITMAPFILEHEADER is invalid or corrupted.
-    InvalidImageHeader,   ///< The BITMAPINFOHEADER is invalid or corrupted.
-    UnsupportedBpp,       ///< The bits-per-pixel value is not supported (e.g., not 24 or 32).
-    InvalidImageData,     ///< The pixel data is corrupt or inconsistent with header information.
-    OutputBufferTooSmall, ///< The provided output buffer (e.g., for saving) is too small.
-    IoError,              ///< A generic error occurred during an I/O operation (e.g., reading/writing data).
-    NotABmp,              ///< The file is not a BMP file (e.g., magic identifier is incorrect).
-    UnknownError          ///< An unspecified error occurred.
+    Ok,
+    InvalidFileHeader,
+    InvalidImageHeader,
+    UnsupportedBpp,
+    InvalidImageData,
+    OutputBufferTooSmall,
+    IoError,
+    NotABmp,
+    UnknownError
 };
 
-/**
- * @brief A placeholder type to represent a successful operation 
- *        when a Result<void, E> is needed.
- */
-struct Success {}; 
+struct Success {};
 
-/**
- * @brief A template class to represent a result that can either be a value or an error.
- *
- * @tparam T The type of the value if the operation is successful.
- * @tparam E The type of the error if the operation fails.
- */
 template <typename T, typename E>
 class Result {
 public:
-    /**
-     * @brief Constructs a Result with a success value.
-     * @param value The value to store.
-     */
     Result(T value) : m_data(value) {}
-
-    /**
-     * @brief Constructs a Result with an error.
-     * @param error The error to store.
-     */
     Result(E error) : m_data(error) {}
-
-    /**
-     * @brief Checks if the Result holds a success value.
-     * @return True if it holds a value, false otherwise.
-     */
-    bool isSuccess() const {
-        return std::holds_alternative<T>(m_data);
-    }
-
-    /**
-     * @brief Checks if the Result holds an error.
-     * @return True if it holds an error, false otherwise.
-     */
-    bool isError() const {
-        return std::holds_alternative<E>(m_data);
-    }
-
-    /**
-     * @brief Gets the success value.
-     * @return The stored value.
-     * @throw std::runtime_error if the Result holds an error or variant is valueless.
-     */
-    T value() const {
-        if (!isSuccess()) { // Check if it's NOT a success
-            throw std::runtime_error("Attempted to access value from an error Result or variant holds unexpected type.");
-        }
-        // isSuccess() being true implies std::holds_alternative<T>(m_data) is true.
-        return std::get<T>(m_data);
-    }
-
-    /**
-     * @brief Gets the error.
-     * @return The stored error.
-     * @throw std::runtime_error if the Result holds a success value or variant is valueless.
-     */
-    E error() const {
-        if (!isError()) { // Check if it's NOT an error
-            throw std::runtime_error("Attempted to access error from a success Result or variant holds unexpected type.");
-        }
-        // isError() being true implies std::holds_alternative<E>(m_data) is true.
-        return std::get<E>(m_data);
-    }
-
-    // Operator bool for easy checking like if(result)
-    explicit operator bool() const {
-        return isSuccess();
-    }
-
+    bool isSuccess() const { return std::holds_alternative<T>(m_data); }
+    bool isError() const { return std::holds_alternative<E>(m_data); }
+    T value() const { return std::get<T>(m_data); }
+    E error() const { return std::get<E>(m_data); }
+    explicit operator bool() const { return isSuccess(); }
 private:
     std::variant<T, E> m_data;
 };
 
-
-/**
- * @brief Specialization of Result for operations that return void on success.
- * @tparam E The error type.
- */
 template <typename E>
 class Result<void, E> {
 public:
-    /**
-     * @brief Constructs a success Result (with no specific value).
-     * @param success_tag Placeholder to indicate success.
-     */
-    Result(Success /*success_tag*/ = Success{}) : m_data(Success{}) {}
-
-    /**
-     * @brief Constructs an error Result.
-     * @param error The error value.
-     */
+    Result(Success = Success{}) : m_data(Success{}) {}
     Result(E error) : m_data(error) {}
-
-    /**
-     * @brief Checks if the result is a success.
-     * @return True if the operation succeeded, false otherwise.
-     */
-    bool isSuccess() const {
-        return std::holds_alternative<Success>(m_data);
-    }
-
-    /**
-     * @brief Checks if the result is an error.
-     * @return True if the operation failed, false otherwise.
-     */
-    bool isError() const {
-        return std::holds_alternative<E>(m_data);
-    }
-
-    // No value() method for Result<void, E> as there's no value to return.
-
-    /**
-     * @brief Gets the error value.
-     * @return The error value.
-     * @throws std::runtime_error if called when not holding an error.
-     */
-    E error() const {
-        if (!isError()) {
-            throw std::runtime_error("Called error() on a success Result<void, E> or variant holds unexpected type.");
-        }
-        return std::get<E>(m_data);
-    }
-    
-    // Operator bool for easy checking like if(result)
-    explicit operator bool() const {
-        return isSuccess();
-    }
-
+    bool isSuccess() const { return std::holds_alternative<Success>(m_data); }
+    bool isError() const { return std::holds_alternative<E>(m_data); }
+    E error() const { return std::get<E>(m_data); }
+    explicit operator bool() const { return isSuccess(); }
 private:
     std::variant<Success, E> m_data;
 };
+
+struct Bitmap; // Forward declaration
+
+// Declaration of helper functions
+inline ::Bitmap::File convertToBitmapFile(const Bitmap& bmp);
+inline Bitmap convertFromFile(const ::Bitmap::File& file);
 
 
 /**
  * @brief Represents a bitmap image.
  */
 struct Bitmap {
-    uint32_t w;    ///< Width of the bitmap in pixels.
-    uint32_t h;    ///< Height of the bitmap in pixels.
-    uint32_t bpp;  ///< Bits per pixel (e.g., 24 for RGB, 32 for RGBA).
-    std::vector<uint8_t> data; ///< Pixel data, typically in RGBA format.
+    uint32_t w;
+    uint32_t h;
+    uint32_t bpp;
+    std::vector<uint8_t> data;
+
+    Bitmap invertColors() const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::InvertImageColors(legacy_bmp);
+        return convertFromFile(result_legacy_bmp);
+    }
+
+    Bitmap applySepiaTone() const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::ApplySepiaTone(legacy_bmp);
+        return convertFromFile(result_legacy_bmp);
+    }
+
+    Bitmap applyBoxBlur(int blurRadius = 1) const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::ApplyBoxBlur(legacy_bmp, blurRadius);
+        return convertFromFile(result_legacy_bmp);
+    }
+
+    Bitmap changeContrast(float contrast) const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::ChangeImageContrast(legacy_bmp, contrast);
+        return convertFromFile(result_legacy_bmp);
+    }
+
+    Bitmap shrink(int scaleFactor) const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::ShrinkImage(legacy_bmp, scaleFactor);
+        return convertFromFile(result_legacy_bmp);
+    }
+
+    Bitmap greyscale() const {
+        ::Bitmap::File legacy_bmp = convertToBitmapFile(*this);
+        ::Bitmap::File result_legacy_bmp = ::GreyscaleImage(legacy_bmp);
+        return convertFromFile(result_legacy_bmp);
+    }
 };
 
-/**
- * @brief Loads a bitmap from a memory span.
- *
- * Parses the BMP file data provided in the span and constructs a Bitmap object.
- *
- * @param bmp_data A span of constant uint8_t representing the raw BMP file data.
- * @return A Result object containing either a Bitmap on success or a BitmapError on failure.
- */
-Result<Bitmap, BitmapError> load(std::span<const uint8_t> bmp_data);
+// Implementation of helper functions
+inline ::Bitmap::File convertToBitmapFile(const Bitmap& bmp) {
+    ::Bitmap::File file;
+    file.SetValid();
 
-/**
- * @brief Saves a Bitmap object to a memory span as BMP file data.
- *
- * Converts the Bitmap object into the BMP file format and writes it to the provided output buffer.
- *
- * @param bitmap The Bitmap object to save.
- * @param out_bmp_buffer A span of uint8_t where the BMP file data will be written.
- *                       The span must be large enough to hold the entire BMP file.
- * @return A Result object containing Success on success or a BitmapError on failure.
- */
+    file.bitmapInfoHeader.biSize = sizeof(BITMAPINFOHEADER);
+    file.bitmapInfoHeader.biWidth = bmp.w;
+    file.bitmapInfoHeader.biHeight = bmp.h;
+    file.bitmapInfoHeader.biPlanes = 1;
+    file.bitmapInfoHeader.biBitCount = 32;
+    file.bitmapInfoHeader.biCompression = 0;
+    file.bitmapInfoHeader.biSizeImage = bmp.w * bmp.h * 4;
+    file.bitmapInfoHeader.biXPelsPerMeter = 2835;
+    file.bitmapInfoHeader.biYPelsPerMeter = 2835;
+    file.bitmapInfoHeader.biClrUsed = 0;
+    file.bitmapInfoHeader.biClrImportant = 0;
+
+    file.bitmapFileHeader.bfType = 0x4D42;
+    file.bitmapFileHeader.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+    file.bitmapFileHeader.bfSize = file.bitmapFileHeader.bfOffBits + file.bitmapInfoHeader.biSizeImage;
+    file.bitmapFileHeader.bfReserved1 = 0;
+    file.bitmapFileHeader.bfReserved2 = 0;
+
+    file.bitmapData.resize(bmp.data.size());
+    for (size_t i = 0; i < bmp.data.size(); i += 4) {
+        file.bitmapData[i]     = bmp.data[i + 2]; // Blue
+        file.bitmapData[i + 1] = bmp.data[i + 1]; // Green
+        file.bitmapData[i + 2] = bmp.data[i];     // Red
+        file.bitmapData[i + 3] = bmp.data[i + 3]; // Alpha
+    }
+
+    return file;
+}
+
+inline Bitmap convertFromFile(const ::Bitmap::File& file) {
+    Bitmap bmp;
+    bmp.w = file.bitmapInfoHeader.biWidth;
+    bmp.h = file.bitmapInfoHeader.biHeight;
+    bmp.bpp = file.bitmapInfoHeader.biBitCount;
+    
+    const auto& src_data = file.bitmapData;
+    bmp.data.resize(src_data.size());
+
+    if (bmp.bpp == 32) {
+        for (size_t i = 0; i < src_data.size(); i += 4) {
+            bmp.data[i]     = src_data[i + 2];
+            bmp.data[i + 1] = src_data[i + 1];
+            bmp.data[i + 2] = src_data[i];
+            bmp.data[i + 3] = src_data[i + 3];
+        }
+    } else if (bmp.bpp == 24) {
+        bmp.data.resize(bmp.w * bmp.h * 4);
+        size_t src_idx = 0;
+        size_t dest_idx = 0;
+        for (uint32_t y = 0; y < bmp.h; ++y) {
+            for (uint32_t x = 0; x < bmp.w; ++x) {
+                bmp.data[dest_idx]     = src_data[src_idx + 2];
+                bmp.data[dest_idx + 1] = src_data[src_idx + 1];
+                bmp.data[dest_idx + 2] = src_data[src_idx];
+                bmp.data[dest_idx + 3] = 255;
+                src_idx += 3;
+                dest_idx += 4;
+            }
+        }
+        bmp.bpp = 32;
+    }
+    return bmp;
+}
+
+
+Result<Bitmap, BitmapError> load(std::span<const uint8_t> bmp_data);
 Result<void, BitmapError> save(const Bitmap& bitmap, std::span<uint8_t> out_bmp_buffer);
 
 } // namespace BmpTool
