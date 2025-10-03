@@ -7,6 +7,36 @@
 #include <span>     // For std::span (will be used by load/save)
 #include <stdexcept> // For std::runtime_error, std::bad_variant_access
 
+/**
+ * @brief BmpTool - A comprehensive bitmap manipulation API
+ * 
+ * This library provides a clean, single-header interface for loading, saving,
+ * and manipulating bitmap images. It is built on top of robust underlying
+ * bitmap processing functionality while presenting a simple, modern C++ API.
+ * 
+ * Key Features:
+ * - Load and save BMP files from/to memory buffers
+ * - Extensive image manipulation operations
+ * - SIMD-optimized operations where available
+ * - Error handling via Result type
+ * 
+ * Usage Example:
+ * @code
+ * std::vector<uint8_t> fileData = readFile("image.bmp");
+ * auto result = BmpTool::load(fileData);
+ * if (result.isSuccess()) {
+ *     BmpTool::Bitmap bitmap = result.value();
+ *     // Apply operations
+ *     bitmap = BmpTool::ImageOperations::applySepiaTone(bitmap);
+ *     bitmap = BmpTool::ImageOperations::changeBrightness(bitmap, 1.2f);
+ *     
+ *     // Save to buffer
+ *     std::vector<uint8_t> output(bitmap.w * bitmap.h * 4 + 1024); // Overallocate
+ *     auto saveResult = BmpTool::save(bitmap, output);
+ * }
+ * @endcode
+ */
+
 namespace BmpTool {
 
 /**
@@ -193,5 +223,204 @@ Result<Bitmap, BitmapError> load(std::span<const uint8_t> bmp_data);
  * @return A Result object containing Success on success or a BitmapError on failure.
  */
 Result<void, BitmapError> save(const Bitmap& bitmap, std::span<uint8_t> out_bmp_buffer);
+
+/**
+ * @namespace ImageOperations
+ * @brief Provides image manipulation operations for BmpTool::Bitmap objects
+ * 
+ * This namespace contains all image processing functions that can be applied
+ * to bitmap images. All functions take a const reference to a Bitmap and
+ * return a new transformed Bitmap, following a functional programming style.
+ */
+namespace ImageOperations {
+
+/**
+ * @brief Inverts the colors of the image
+ * @param bitmap The source bitmap
+ * @return A new bitmap with inverted colors
+ */
+Bitmap invertColors(const Bitmap& bitmap);
+
+/**
+ * @brief Applies a sepia tone effect to the image
+ * @param bitmap The source bitmap
+ * @return A new bitmap with sepia tone applied
+ */
+Bitmap applySepiaTone(const Bitmap& bitmap);
+
+/**
+ * @brief Applies a box blur filter to the image
+ * @param bitmap The source bitmap
+ * @param blurRadius The radius of the blur (default: 1)
+ * @return A new bitmap with blur applied
+ */
+Bitmap applyBoxBlur(const Bitmap& bitmap, int blurRadius = 1);
+
+/**
+ * @brief Converts the image to greyscale
+ * @param bitmap The source bitmap
+ * @return A new greyscale bitmap
+ */
+Bitmap greyscale(const Bitmap& bitmap);
+
+/**
+ * @brief Adjusts the brightness of the image
+ * @param bitmap The source bitmap
+ * @param brightness Brightness factor (1.0 = no change, >1.0 = brighter, <1.0 = darker)
+ * @return A new bitmap with adjusted brightness
+ */
+Bitmap changeBrightness(const Bitmap& bitmap, float brightness);
+
+/**
+ * @brief Adjusts the contrast of the image
+ * @param bitmap The source bitmap
+ * @param contrast Contrast factor (1.0 = no change)
+ * @return A new bitmap with adjusted contrast
+ */
+Bitmap changeContrast(const Bitmap& bitmap, float contrast);
+
+/**
+ * @brief Adjusts the saturation of the image
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor (1.0 = no change, >1.0 = more saturated, <1.0 = less saturated)
+ * @return A new bitmap with adjusted saturation
+ */
+Bitmap changeSaturation(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Rotates the image 90 degrees clockwise
+ * @param bitmap The source bitmap
+ * @return A new rotated bitmap
+ */
+Bitmap rotateClockwise(const Bitmap& bitmap);
+
+/**
+ * @brief Rotates the image 90 degrees counter-clockwise
+ * @param bitmap The source bitmap
+ * @return A new rotated bitmap
+ */
+Bitmap rotateCounterClockwise(const Bitmap& bitmap);
+
+/**
+ * @brief Mirrors the image horizontally
+ * @param bitmap The source bitmap
+ * @return A new mirrored bitmap
+ */
+Bitmap mirror(const Bitmap& bitmap);
+
+/**
+ * @brief Flips the image vertically
+ * @param bitmap The source bitmap
+ * @return A new flipped bitmap
+ */
+Bitmap flip(const Bitmap& bitmap);
+
+/**
+ * @brief Shrinks the image by a scale factor
+ * @param bitmap The source bitmap
+ * @param scaleFactor The factor by which to shrink (e.g., 2 for half size)
+ * @return A new shrunken bitmap
+ */
+Bitmap shrink(const Bitmap& bitmap, int scaleFactor);
+
+// Color channel specific operations
+
+/**
+ * @brief Adjusts the saturation of the blue channel
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for the blue channel
+ * @return A new bitmap with adjusted blue saturation
+ */
+Bitmap changeSaturationBlue(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the saturation of the green channel
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for the green channel
+ * @return A new bitmap with adjusted green saturation
+ */
+Bitmap changeSaturationGreen(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the saturation of the red channel
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for the red channel
+ * @return A new bitmap with adjusted red saturation
+ */
+Bitmap changeSaturationRed(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the saturation of the magenta component (red and blue channels)
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for magenta
+ * @return A new bitmap with adjusted magenta saturation
+ */
+Bitmap changeSaturationMagenta(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the saturation of the yellow component (red and green channels)
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for yellow
+ * @return A new bitmap with adjusted yellow saturation
+ */
+Bitmap changeSaturationYellow(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the saturation of the cyan component (green and blue channels)
+ * @param bitmap The source bitmap
+ * @param saturation Saturation factor for cyan
+ * @return A new bitmap with adjusted cyan saturation
+ */
+Bitmap changeSaturationCyan(const Bitmap& bitmap, float saturation);
+
+/**
+ * @brief Adjusts the luminance of the blue channel
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for the blue channel
+ * @return A new bitmap with adjusted blue luminance
+ */
+Bitmap changeLuminanceBlue(const Bitmap& bitmap, float luminance);
+
+/**
+ * @brief Adjusts the luminance of the green channel
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for the green channel
+ * @return A new bitmap with adjusted green luminance
+ */
+Bitmap changeLuminanceGreen(const Bitmap& bitmap, float luminance);
+
+/**
+ * @brief Adjusts the luminance of the red channel
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for the red channel
+ * @return A new bitmap with adjusted red luminance
+ */
+Bitmap changeLuminanceRed(const Bitmap& bitmap, float luminance);
+
+/**
+ * @brief Adjusts the luminance of the magenta component
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for magenta
+ * @return A new bitmap with adjusted magenta luminance
+ */
+Bitmap changeLuminanceMagenta(const Bitmap& bitmap, float luminance);
+
+/**
+ * @brief Adjusts the luminance of the yellow component
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for yellow
+ * @return A new bitmap with adjusted yellow luminance
+ */
+Bitmap changeLuminanceYellow(const Bitmap& bitmap, float luminance);
+
+/**
+ * @brief Adjusts the luminance of the cyan component
+ * @param bitmap The source bitmap
+ * @param luminance Luminance factor for cyan
+ * @return A new bitmap with adjusted cyan luminance
+ */
+Bitmap changeLuminanceCyan(const Bitmap& bitmap, float luminance);
+
+} // namespace ImageOperations
 
 } // namespace BmpTool

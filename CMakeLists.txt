@@ -34,7 +34,7 @@ enable_testing()
 add_library(bitmap STATIC 
     src/bitmap/bitmap.cpp
     src/bitmapfile/bitmap_file.cpp
-    src/format/bitmap.cpp
+    src/format/bmptool_wrapper.cpp
 )
 
 # Executable for main.cpp (if it's a demo or separate utility)
