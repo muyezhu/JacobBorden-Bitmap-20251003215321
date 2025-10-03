@@ -3,6 +3,12 @@
 #include <vector>
 #include <cmath>   // For std::abs
 #include <iostream> // For debugging, remove later
+#include <span>
+#include <variant>
+#include <limits>
+#include <cstring>
+#include <algorithm>
+#include <optional>
 
 Bitmap::File::File() : isValid(false)
 {
@@ -216,4 +222,189 @@ bool Bitmap::File::IsValid() // Removed const
 void Bitmap::File::SetValid()
 {
     Bitmap::File::isValid = true;
+}
+
+namespace {
+constexpr DWORD BI_RGB_LOCAL = 0;
+
+std::optional<Bitmap::MemoryLoadError> validate_info_header(const BITMAPINFOHEADER& info_header) {
+    if (info_header.biPlanes != 1) {
+        return Bitmap::MemoryLoadError::InvalidInfoHeader;
+    }
+
+    if (info_header.biWidth <= 0 || info_header.biHeight == 0) {
+        return Bitmap::MemoryLoadError::InvalidInfoHeader;
+    }
+
+    if (info_header.biBitCount != 24 && info_header.biBitCount != 32) {
+        return Bitmap::MemoryLoadError::UnsupportedFormat;
+    }
+
+    if (info_header.biCompression != BI_RGB_LOCAL) {
+        return Bitmap::MemoryLoadError::UnsupportedFormat;
+    }
+
+    if (static_cast<uint64_t>(std::abs(static_cast<long long>(info_header.biHeight))) *
+            static_cast<uint64_t>(info_header.biWidth) == 0) {
+        return Bitmap::MemoryLoadError::InvalidInfoHeader;
+    }
+
+    return std::nullopt;
+}
+
+uint32_t calculate_row_padding(uint64_t row_bytes_unpadded) {
+    return static_cast<uint32_t>((4 - (row_bytes_unpadded % 4)) % 4);
+}
+} // namespace
+
+std::variant<Bitmap::File, Bitmap::MemoryLoadError> Bitmap::LoadFromSpan(std::span<const uint8_t> data)
+{
+    if (data.size() < sizeof(BITMAPFILEHEADER)) {
+        return Bitmap::MemoryLoadError::BufferTooSmall;
+    }
+
+    BITMAPFILEHEADER file_header;
+    std::memcpy(&file_header, data.data(), sizeof(BITMAPFILEHEADER));
+
+    if (file_header.bfType != 0x4D42) {
+        return Bitmap::MemoryLoadError::InvalidSignature;
+    }
+
+    if (data.size() < sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER)) {
+        return Bitmap::MemoryLoadError::BufferTooSmall;
+    }
+
+    BITMAPINFOHEADER info_header;
+    std::memcpy(&info_header, data.data() + sizeof(BITMAPFILEHEADER), sizeof(BITMAPINFOHEADER));
+
+    if (auto header_validation = validate_info_header(info_header)) {
+        return *header_validation;
+    }
+
+    uint32_t bytes_per_pixel = static_cast<uint32_t>(info_header.biBitCount) / 8;
+    uint64_t row_bytes_unpadded_u64 = static_cast<uint64_t>(info_header.biWidth) * bytes_per_pixel;
+    if (row_bytes_unpadded_u64 > std::numeric_limits<uint32_t>::max()) {
+        return Bitmap::MemoryLoadError::PixelDataTooSmall;
+    }
+    uint32_t row_bytes_unpadded = static_cast<uint32_t>(row_bytes_unpadded_u64);
+    uint32_t padding_per_row = calculate_row_padding(row_bytes_unpadded);
+    uint32_t row_bytes_padded = row_bytes_unpadded + padding_per_row;
+
+    uint64_t abs_height = static_cast<uint64_t>(std::abs(static_cast<long long>(info_header.biHeight)));
+
+    if (row_bytes_unpadded == 0 || abs_height == 0) {
+        return Bitmap::MemoryLoadError::InvalidInfoHeader;
+    }
+
+    uint64_t pixel_data_with_padding = abs_height * row_bytes_padded;
+    if (pixel_data_with_padding > std::numeric_limits<size_t>::max()) {
+        return Bitmap::MemoryLoadError::PixelDataTooSmall;
+    }
+
+    if (file_header.bfOffBits > data.size()) {
+        return Bitmap::MemoryLoadError::InvalidInfoHeader;
+    }
+
+    if (static_cast<uint64_t>(file_header.bfOffBits) + pixel_data_with_padding > data.size()) {
+        return Bitmap::MemoryLoadError::PixelDataOverrun;
+    }
+
+    Bitmap::File file;
+    file.bitmapFileHeader = file_header;
+    file.bitmapInfoHeader = info_header;
+
+    uint64_t pixel_data_size = abs_height * row_bytes_unpadded;
+    if (pixel_data_size > std::numeric_limits<size_t>::max()) {
+        return Bitmap::MemoryLoadError::PixelDataTooSmall;
+    }
+
+    file.bitmapData.resize(static_cast<size_t>(pixel_data_size));
+
+    const uint8_t* src_row = data.data() + file_header.bfOffBits;
+    uint8_t* dest_row = file.bitmapData.data();
+
+    for (uint64_t row = 0; row < abs_height; ++row) {
+        std::memcpy(dest_row, src_row, row_bytes_unpadded);
+        dest_row += row_bytes_unpadded;
+        src_row += row_bytes_unpadded + padding_per_row;
+    }
+
+    file.SetValid();
+    return file;
+}
+
+size_t Bitmap::CalculateSerializedSize(const File& file)
+{
+    const BITMAPINFOHEADER& info_header = file.bitmapInfoHeader;
+    uint32_t bytes_per_pixel = static_cast<uint32_t>(info_header.biBitCount) / 8;
+    uint64_t row_bytes_unpadded = static_cast<uint64_t>(info_header.biWidth) * bytes_per_pixel;
+    uint32_t padding_per_row = calculate_row_padding(row_bytes_unpadded);
+    uint64_t row_bytes_padded = row_bytes_unpadded + padding_per_row;
+    uint64_t abs_height = static_cast<uint64_t>(std::abs(static_cast<long long>(info_header.biHeight)));
+
+    uint64_t total_size = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+    total_size += abs_height * row_bytes_padded;
+    return static_cast<size_t>(total_size);
+}
+
+std::variant<size_t, Bitmap::MemoryWriteError> Bitmap::WriteToSpan(const File& file, std::span<uint8_t> out_buffer)
+{
+    const BITMAPINFOHEADER& info_header = file.bitmapInfoHeader;
+
+    if (info_header.biWidth <= 0 || info_header.biHeight == 0) {
+        return Bitmap::MemoryWriteError::InvalidImage;
+    }
+
+    if (info_header.biBitCount != 24 && info_header.biBitCount != 32) {
+        return Bitmap::MemoryWriteError::InvalidImage;
+    }
+
+    uint32_t bytes_per_pixel = static_cast<uint32_t>(info_header.biBitCount) / 8;
+    uint64_t row_bytes_unpadded = static_cast<uint64_t>(info_header.biWidth) * bytes_per_pixel;
+    uint32_t padding_per_row = calculate_row_padding(row_bytes_unpadded);
+    uint64_t row_bytes_padded = row_bytes_unpadded + padding_per_row;
+    uint64_t abs_height = static_cast<uint64_t>(std::abs(static_cast<long long>(info_header.biHeight)));
+
+    size_t row_bytes_unpadded_sz = static_cast<size_t>(row_bytes_unpadded);
+    uint64_t required_pixel_data = abs_height * row_bytes_unpadded;
+    if (required_pixel_data > file.bitmapData.size()) {
+        return Bitmap::MemoryWriteError::InvalidImage;
+    }
+
+    size_t total_required_size = CalculateSerializedSize(file);
+    if (out_buffer.size() < total_required_size) {
+        return Bitmap::MemoryWriteError::BufferTooSmall;
+    }
+
+    BITMAPFILEHEADER file_header = file.bitmapFileHeader;
+    BITMAPINFOHEADER info_header_copy = info_header;
+
+    info_header_copy.biSizeImage = static_cast<DWORD>(abs_height * row_bytes_padded);
+    file_header.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+    file_header.bfSize = file_header.bfOffBits + info_header_copy.biSizeImage;
+    file_header.bfType = 0x4D42;
+    file_header.bfReserved1 = 0;
+    file_header.bfReserved2 = 0;
+
+    uint8_t* buffer_ptr = out_buffer.data();
+    std::memcpy(buffer_ptr, &file_header, sizeof(BITMAPFILEHEADER));
+    buffer_ptr += sizeof(BITMAPFILEHEADER);
+
+    std::memcpy(buffer_ptr, &info_header_copy, sizeof(BITMAPINFOHEADER));
+    buffer_ptr += sizeof(BITMAPINFOHEADER);
+
+    const uint8_t* src_row = file.bitmapData.data();
+
+    for (uint64_t row = 0; row < abs_height; ++row) {
+        std::memcpy(buffer_ptr, src_row, row_bytes_unpadded_sz);
+        buffer_ptr += row_bytes_unpadded_sz;
+        src_row += row_bytes_unpadded_sz;
+
+        if (padding_per_row > 0) {
+            std::fill(buffer_ptr, buffer_ptr + padding_per_row, 0);
+            buffer_ptr += padding_per_row;
+        }
+    }
+
+    return total_required_size;
 }

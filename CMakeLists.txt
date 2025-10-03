@@ -31,10 +31,12 @@ include(CTest)
 enable_testing()
 
 # Add your main library with all sources
-add_library(bitmap STATIC 
+add_library(bitmap STATIC
     src/bitmap/bitmap.cpp
     src/bitmapfile/bitmap_file.cpp
     src/format/bitmap.cpp
+    src/format/bitmap_conversion.cpp
+    src/format/format_internal_helpers.cpp
 )
 
 # Executable for main.cpp (if it's a demo or separate utility)

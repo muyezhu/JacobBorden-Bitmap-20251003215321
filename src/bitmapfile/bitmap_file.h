@@ -5,6 +5,8 @@
 #include <cstdint> // Include for standard integer types
 #include <vector>
 #include <string>
+#include <span>
+#include <variant>
 
 // Define Windows-specific types using standard C++ types
 typedef uint8_t  BYTE;
@@ -40,6 +42,20 @@ typedef struct tagBITMAPINFOHEADER {
 
 namespace Bitmap
 {
+    enum class MemoryLoadError {
+        BufferTooSmall,
+        InvalidSignature,
+        InvalidInfoHeader,
+        UnsupportedFormat,
+        PixelDataTooSmall,
+        PixelDataOverrun
+    };
+
+    enum class MemoryWriteError {
+        BufferTooSmall,
+        InvalidImage
+    };
+
     class File
     {
     public:
@@ -62,6 +78,10 @@ namespace Bitmap
         std::string bitmapFilename;
         bool isValid = false;
     };
+
+    std::variant<File, MemoryLoadError> LoadFromSpan(std::span<const uint8_t> data);
+    std::variant<size_t, MemoryWriteError> WriteToSpan(const File& file, std::span<uint8_t> out_buffer);
+    size_t CalculateSerializedSize(const File& file);
 }
 
 #endif
